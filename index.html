@@ -92,7 +92,10 @@
   .chart-tlabel{font-size:11px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.05em}
   .chart-therapies{display:inline-flex; gap:3px; background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:3px; flex-wrap:wrap}
   .chart-th{border:none; background:transparent; color:var(--muted); font-size:12px; font-weight:650; padding:5px 11px; border-radius:6px}
-  .chart-th.active{background:var(--panel); color:var(--accent); box-shadow:var(--shadow)}
+  .chart-th{display:inline-flex; align-items:center; gap:6px; border:1.5px solid transparent}
+  .chart-th::before{content:""; width:10px; height:10px; border-radius:50%; border:2px solid var(--c,var(--accent)); box-sizing:border-box; flex:0 0 auto}
+  .chart-th.active{background:var(--panel); color:var(--c,var(--accent)); border-color:var(--c,var(--accent)); box-shadow:var(--shadow)}
+  .chart-th.active::before{background:var(--c,var(--accent))}
   .chart-head .btn{margin-left:auto}
   .chart-ph{font-size:12.5px; color:var(--muted); padding:14px 2px; line-height:1.55}
   .chart-status{font-size:12.5px; color:var(--muted); padding:26px 2px; text-align:center}
@@ -282,14 +285,13 @@
     <div class="chart-toolbar">
       <span class="chart-tlabel">Show</span>
       <div class="chart-therapies" id="chartTherapies">
-        <button class="chart-th active" data-ct="all">All 3</button>
-        <button class="chart-th" data-ct="cb">CAR-T + BiTE/TCE</button>
-        <button class="chart-th" data-ct="cart">CAR-T</button>
-        <button class="chart-th" data-ct="bite">BiTE/TCE</button>
-        <button class="chart-th" data-ct="hsct">Auto-HSCT</button>
+        <button class="chart-th active" data-ct="cart" style="--c:var(--accent)" aria-pressed="true">CAR-T</button>
+        <button class="chart-th active" data-ct="bite" style="--c:var(--review)" aria-pressed="true">BiTE/TCE</button>
+        <button class="chart-th" data-ct="hsct" style="--c:var(--pre)" aria-pressed="false">Autologous HSCT</button>
       </div>
+      <span class="selhint">pick one, two or all three</span>
     </div>
-    <div id="chartArea"><div class="chart-ph">PubMed publications (unique records), cumulative per calendar quarter — one line per therapy for the selected diagnosis, plus a de-duplicated total. Pick a therapy set above, then click <b>Build chart</b>. Add congress posters &amp; patient counts in <b>research-monitor-data.js</b> to overlay them (◆).</div></div>
+    <div id="chartArea"><div class="chart-ph">PubMed publications (unique records), cumulative per calendar quarter — one line per therapy for the selected diagnosis, plus a de-duplicated total when all three are shown. Pick one, two or all three therapies above, then click <b>Build chart</b>. Add congress posters &amp; patient counts in <b>research-monitor-data.js</b> to overlay them (◆).</div></div>
   </div>
 
   <div class="counts" id="counts"></div>
@@ -521,9 +523,11 @@ const CTIS_ACTIVE = new Set([1,2,3]);
 const CHART_SERIES = [
   {key:"cart", label:"CAR-T", color:"var(--accent)"},
   {key:"bite", label:"BiTE/TCE", color:"var(--review)"},
-  {key:"hsct", label:"Auto-HSCT", color:"var(--pre)"},
+  {key:"hsct", label:"Autologous HSCT", color:"var(--pre)"},
   {key:"total", label:"Total (dedup)", color:"var(--ink)", wide:true}
 ];
+
+const CHART_KEYS = ["cart","bite","hsct"];
 
 /* ---------- Diagnosis-set helpers ---------- */
 function isAllDx(dxs){ return !dxs.length || dxs.includes("all"); }
@@ -570,7 +574,8 @@ const state = {
   showAbs: LS.getItem("rm_abs") === "1",
   inclClosed: LS.getItem("rm_closed") === "1",
   cache: {}, abstracts: {}, loadToken: 0, baseline:{}, seen:{}, proxy:false, euStats:null,
-  chart: { loading:false, dxKey:null, pub:null, mode:"reports", therapy:"all", hidden:{} }
+  chart: { loading:false, dxKey:null, pub:null, mode:"reports", hidden:{},
+           sel:(function(){ const a=(LS.getItem("rm_chart_sel")||"cart,bite").split(",").filter(k=>CHART_KEYS.includes(k)); return a.length ? CHART_KEYS.filter(k=>a.includes(k)) : ["cart","bite"]; })() }
 };
 const viewKey = () => state.therapy + "|" + dxKey(state.dxs);
 
@@ -891,13 +896,17 @@ function updateChartHead(){
 function setChartModeButtons(){ document.querySelectorAll("#chartModes .chart-mode").forEach(b=>b.classList.toggle("active", b.dataset.m===state.chart.mode)); }
 function setChartMode(m){ state.chart.mode=m; setChartModeButtons(); renderChart(); }
 function chartSeries(){
-  const t=state.chart.therapy||"all";
-  if(t==="all") return CHART_SERIES;
-  if(t==="cb") return CHART_SERIES.filter(s=> s.key==="cart" || s.key==="bite");
-  return CHART_SERIES.filter(s=>s.key===t);
+  /* one line per selected therapy; the de-duplicated total covers all three, so it is shown only then */
+  const sel=state.chart.sel;
+  return CHART_SERIES.filter(s=> s.key==="total" ? sel.length===3 : sel.includes(s.key));
 }
-function setChartTherapyButtons(){ document.querySelectorAll("#chartTherapies .chart-th").forEach(b=>b.classList.toggle("active", b.dataset.ct===(state.chart.therapy||"all"))); }
-function setChartTherapy(t){ state.chart.therapy=t; setChartTherapyButtons(); renderChart(); }
+function setChartTherapyButtons(){ document.querySelectorAll("#chartTherapies .chart-th").forEach(b=>{ const on=state.chart.sel.includes(b.dataset.ct); b.classList.toggle("active", on); b.setAttribute("aria-pressed", on?"true":"false"); }); }
+function setChartTherapy(t){
+  let sel=state.chart.sel.slice(); const i=sel.indexOf(t);
+  if(i>=0){ if(sel.length===1) return; sel.splice(i,1); } else sel.push(t);
+  state.chart.sel = CHART_KEYS.filter(k=>sel.includes(k)); LS.setItem("rm_chart_sel", state.chart.sel.join(","));
+  setChartTherapyButtons(); renderChart();
+}
 async function loadChart(){
   if(state.chart.loading) return;
   state.chart.loading=true; updateChartHead();
