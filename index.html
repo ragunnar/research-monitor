@@ -57,10 +57,6 @@
   #therapyTabs .tab.active::before{background:var(--c,var(--accent))}
   #therapyTabs .tab:hover:not(.active){color:var(--c,var(--ink))}
   #therapyTabs .tab .tabcount{margin-left:0}
-  #therapyTabs .tab[data-t="cb"]::before{border:none; background:linear-gradient(90deg,var(--accent) 50%,var(--review) 50%); opacity:.55}
-  #therapyTabs .tab[data-t="cb"].active::before{opacity:1}
-  #therapyTabs .tab[data-t="cb"].active{background:linear-gradient(90deg,var(--accent-soft),var(--review-soft)); color:var(--ink)}
-  #therapyTabs .tab[data-t="cb"]:hover:not(.active){color:var(--ink)}
   .tabcount{display:inline-block; min-width:18px; padding:0 5px; margin-left:7px; border-radius:10px; background:var(--good); color:#fff; font-size:10.5px; font-weight:800; line-height:18px; text-align:center; vertical-align:middle}
   .chips{display:flex; gap:7px; flex-wrap:wrap}
   .chip{border:1px solid var(--line); background:var(--panel); color:var(--muted); padding:6px 12px 6px 11px; border-radius:20px; font-size:12.5px; font-weight:650; box-shadow:var(--shadow); display:inline-flex; align-items:center; gap:5px}
@@ -255,11 +251,11 @@
     <div class="selrow">
       <span class="sellabel">Therapy</span>
       <div class="tabs" id="therapyTabs">
-        <button class="tab" data-t="cb" title="CAR-T and BiTE/TCE together, without autologous HSCT">CAR-T + BiTE/TCE</button>
         <button class="tab" data-t="cart" style="--c:var(--accent);--cs:var(--accent-soft)">CAR-T</button>
         <button class="tab" data-t="bite" style="--c:var(--review);--cs:var(--review-soft)" title="Bispecific T-cell engagers (BiTE) and other CD3-engaging T-cell engagers (TCE)">BiTE/TCE</button>
         <button class="tab" data-t="hsct" style="--c:var(--pre);--cs:var(--pre-soft)">Autologous HSCT</button>
       </div>
+      <span class="selhint">pick one, two or all three</span>
     </div>
     <div class="selrow">
       <span class="sellabel">Diagnosis</span>
@@ -354,6 +350,10 @@
             <button class="fchip" data-f="vitro">In vitro</button>
             <button class="fclear" id="pClear" hidden>Clear</button>
           </div>
+        </div>
+        <div class="prow">
+          <a class="btn" id="pList" target="_blank" rel="noopener" hidden>Open this list in PubMed ↗</a>
+          <span class="pinfo" id="pListNote"></span>
         </div>
         <div class="pinfo" id="pInfo"></div>
       </div>
@@ -502,7 +502,10 @@ const SNAP = window.RM_SNAPSHOT || null;
 const SNAP_MISSING = "Not included in this snapshot (it stores each single diagnosis and \u201cAll autoimmune\u201d, not combinations).";
 /* ---------- Building blocks ---------- */
 const THERAPIES = {
-  all:  { label:"All three therapies", kw:"CAR-T OR bispecific OR stem cell transplant", q:null },
+  /* combinations of the three therapies (the Therapy buttons can be ticked one, two or three at a time) */
+  all:  { label:"CAR-T + BiTE/TCE + Autologous HSCT", kw:"CAR-T OR bispecific OR stem cell transplant", q:null },
+  ch:   { label:"CAR-T + Autologous HSCT", kw:"CAR-T OR stem cell transplant", q:null },
+  bh:   { label:"BiTE/TCE + Autologous HSCT", kw:"T cell engager OR stem cell transplant", q:null },
   cb:   { label:"CAR-T + BiTE/TCE", kw:"CAR-T OR T cell engager", q:null },
   cart: { label:"CAR-T", kw:"CAR-T cell",
           q:'("chimeric antigen receptor" OR "CAR T" OR "CAR-T" OR "CAR T-cell" OR "CAR-NK")' },
@@ -549,8 +552,14 @@ const ACTIVE_STATUSES = new Set(["RECRUITING","NOT_YET_RECRUITING","ACTIVE_NOT_R
 const EUT = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/";
 const CT  = "https://clinicaltrials.gov/api/v2/studies";
 const EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/search";
-const THERAPY_ORDER = ["cb","cart","bite","hsct"];
-const THERAPY_GROUPS = { all:["cart","bite","hsct"], cb:["cart","bite"] };
+const THERAPY_ORDER = ["cart","bite","hsct"];
+const THERAPY_GROUPS = { all:["cart","bite","hsct"], cb:["cart","bite"], ch:["cart","hsct"], bh:["bite","hsct"] };
+function therapySel(tk){ return THERAPY_GROUPS[tk] || [tk]; }
+function therapyKeyOf(sel){
+  const a = THERAPY_ORDER.filter(k=>sel.includes(k));
+  if(a.length<=1) return a[0] || "cart";
+  return Object.keys(THERAPY_GROUPS).find(g=> THERAPY_GROUPS[g].length===a.length && a.every(k=>THERAPY_GROUPS[g].includes(k)));
+}
 const EU_RE = /^\d{4}-\d{6}-\d{2}(-\d{2})?$/;
 const CTIS_THERAPY = {
   cart:{ phrase:"chimeric antigen receptor", re:/chimeric antigen receptor|CAR[\s-]?T|CAR[\s-]?NK/i },
@@ -613,7 +622,7 @@ function euEntryLink(euId){ return /^\d{4}-\d{6}-\d{2}-\d{2}$/.test(euId) ? ctis
 
 /* ---------- State ---------- */
 const state = {
-  therapy: (function(){ const t = LS.getItem("rm_therapy"); return ["cb","cart","bite","hsct"].includes(t) ? t : "cb"; })(),
+  therapy: (function(){ const t = LS.getItem("rm_therapy"); return ["all","cb","ch","bh","cart","bite","hsct"].includes(t) ? t : "cb"; })(),
   dxs: (function(){
     const multi = LS.getItem("rm_dxs");
     let a = multi ? multi.split(",").filter(Boolean) : (LS.getItem("rm_dx") ? [LS.getItem("rm_dx")] : ["all"]);
@@ -626,8 +635,9 @@ const state = {
   inclClosed: LS.getItem("rm_closed") === "1",
   cache: {}, abstracts: {}, loadToken: 0, baseline:{}, seen:{}, proxy:false, euStats:null,
   chart: { loading:false, dxKey:null, pub:null, mode:"reports", hidden:{},
-           sel:(function(){ const a=(LS.getItem("rm_chart_sel")||"cart,bite").split(",").filter(k=>CHART_KEYS.includes(k)); return a.length ? CHART_KEYS.filter(k=>a.includes(k)) : ["cart","bite"]; })() }
+           sel:["cart","bite"] /* set from the Therapy selection below; the chart buttons can then change it */ }
 };
+state.chart.sel = therapySel(state.therapy).slice();
 const viewKey = () => state.therapy + "|" + dxKey(state.dxs);
 
 /* ---------- "New since last visit" tracking ---------- */
@@ -964,7 +974,7 @@ function setChartTherapyButtons(){ document.querySelectorAll("#chartTherapies .c
 function setChartTherapy(t){
   let sel=state.chart.sel.slice(); const i=sel.indexOf(t);
   if(i>=0){ if(sel.length===1) return; sel.splice(i,1); } else sel.push(t);
-  state.chart.sel = CHART_KEYS.filter(k=>sel.includes(k)); LS.setItem("rm_chart_sel", state.chart.sel.join(","));
+  state.chart.sel = CHART_KEYS.filter(k=>sel.includes(k));
   setChartTherapyButtons(); renderChart();
 }
 async function loadChart(){
@@ -1175,7 +1185,7 @@ function renderNews(){
   const wrap=$("#newsWrap"), grid=$("#newsGrid"); if(!wrap || !grid) return;
   const src = window.RM_NEWS && Array.isArray(window.RM_NEWS.items) ? window.RM_NEWS.items : [];
   const t = state.therapy;
-  const items = src.filter(n=> n && n.title && n.url && (t==="all" || t==="cb" || n.therapy===t))
+  const items = src.filter(n=> n && n.title && n.url && therapySel(t).includes(n.therapy))
                    .sort((a,b)=> String(b.date).localeCompare(String(a.date)));
   if(!items.length){ wrap.hidden = true; return; }
   wrap.hidden = false;
@@ -1216,6 +1226,12 @@ function paperCard(p){
   });
   const subj = el("span"); subj.style.display="contents"; badges.appendChild(subj);
   if(p.doi) badges.appendChild(el("span","badge b-active","DOI"));
+  if(p.pmid){
+    const pm = el("a","badge b-trial","PubMed ↗");
+    pm.href = `https://pubmed.ncbi.nlm.nih.gov/${encodeURIComponent(p.pmid)}/`; pm.target="_blank"; pm.rel="noopener";
+    pm.title = "Open this paper in PubMed (PMID "+p.pmid+")";
+    badges.appendChild(pm);
+  }
   if(badges.childNodes.length) card.appendChild(badges);
   const absBtn = el("button","abstoggle","Show abstract ▾"), absBox = el("div","abs");
   absBtn.onclick = async ()=>{
@@ -1318,6 +1334,19 @@ async function growPapers(data, target, onProgress){
     }
   }
 }
+/* One PubMed link for the whole list on screen (the chosen number and kinds), so it can be saved, exported
+   or sent to a reference manager from PubMed. A link holds at most P_LINK_MAX PMIDs (URL length). */
+const P_LINK_MAX = 400;
+function setPaperListLink(list){
+  const a = $("#pList"), note = $("#pListNote"); if(!a) return;
+  const ids = (list||[]).map(p=>String(p.pmid)).filter(id=>/^\d+$/.test(id));
+  if(!ids.length){ a.hidden = true; a.removeAttribute("href"); if(note) note.textContent=""; return; }
+  const use = ids.slice(0, P_LINK_MAX);
+  a.href = "https://pubmed.ncbi.nlm.nih.gov/?term=" + use.join("+") + "&sort=date&size=200";
+  a.hidden = false;
+  a.textContent = "Open "+(use.length===1?"this paper":"these "+fmtCount(use.length)+" papers")+" in PubMed ↗";
+  if(note) note.textContent = ids.length > use.length ? "the newest "+fmtCount(use.length)+" of "+fmtCount(ids.length)+" (a link holds at most "+P_LINK_MAX+")" : "";
+}
 let papersRenderToken = 0;
 function paintPaperControls(){
   document.querySelectorAll("#pCount .chart-mode").forEach(b=>b.classList.toggle("active", b.dataset.n===state.pn));
@@ -1333,7 +1362,7 @@ async function renderPapers(node, data){
   const my = ++papersRenderToken, info = $("#pInfo"), stale = ()=> my !== papersRenderToken;
   const say = t=>{ if(info && !stale()) info.textContent = t; };
   paintPaperControls();
-  if(!data || !data.items.length){ node.innerHTML=""; say(""); node.appendChild(el("div","empty","No recent papers found for this combination.")); return; }
+  if(!data || !data.items.length){ node.innerHTML=""; say(""); setPaperListLink([]); node.appendChild(el("div","empty","No recent papers found for this combination.")); return; }
   const target = papersPoolTarget(data);
   let partial = false;
   if(data.items.length < target && data.q && !SNAP){
@@ -1378,6 +1407,7 @@ async function renderPapers(node, data){
   } else {
     msg = "Showing the "+fmtCount(shown.length)+" most recent of "+fmtCount(data.total||pool.length)+" papers";
   }
+  setPaperListLink(wanted);
   if(partial) msg += " · PubMed did not return everything (rate limit or network) — try again in a moment";
   else if(state.pn==="all" && (data.total||0) > PM_CAP) msg += " · PubMed serves at most "+fmtCount(PM_CAP)+" per search";
   if(SNAP && data.items.length < target) msg += " · this snapshot stores only the newest "+fmtCount(data.items.length);
@@ -1600,7 +1630,7 @@ async function loadView(force){
     return;
   }
   updateEuLinks();
-  skeletons(papersN,4); skeletons(trialsN,4); skeletons(preN,3); papersRenderToken++; $("#pInfo").textContent="";
+  skeletons(papersN,4); skeletons(trialsN,4); skeletons(preN,3); papersRenderToken++; $("#pInfo").textContent=""; setPaperListLink([]);
   $("#newbar").innerHTML="";
   renderCounts({pubTotal:null,trialTotal:null,activeShown:null,preTotal:null});
 
@@ -1669,11 +1699,15 @@ function toggleDx(k){
   LS.setItem("rm_dxs", cur.join(","));
 }
 function paintSelectors(){
-  document.querySelectorAll("#therapyTabs .tab").forEach(b=>b.classList.toggle("active", b.dataset.t===state.therapy));
+  document.querySelectorAll("#therapyTabs .tab").forEach(b=>{ const on=therapySel(state.therapy).includes(b.dataset.t); b.classList.toggle("active", on); b.setAttribute("aria-pressed", on?"true":"false"); });
   document.querySelectorAll("#dxChips .chip").forEach(b=>b.classList.toggle("active", state.dxs.includes(b.dataset.d)));
 }
 document.querySelectorAll("#therapyTabs .tab").forEach(b=> b.onclick=()=>{
-  state.therapy=b.dataset.t; LS.setItem("rm_therapy",state.therapy); paintSelectors(); loadView(false);
+  const sel = therapySel(state.therapy).slice(), t = b.dataset.t, i = sel.indexOf(t);
+  if(i>=0){ if(sel.length===1) return; sel.splice(i,1); } else sel.push(t);
+  state.therapy = therapyKeyOf(sel); LS.setItem("rm_therapy",state.therapy);
+  state.chart.sel = therapySel(state.therapy).slice(); setChartTherapyButtons(); if(!state.chart.loading) renderChart();
+  paintSelectors(); loadView(false);
 });
 document.querySelectorAll("#dxChips .chip").forEach(b=> b.onclick=()=>{
   toggleDx(b.dataset.d); paintSelectors(); clearTabBadges(); chartOnDxChange(); loadView(false).then(refreshTabCounts);
