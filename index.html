@@ -141,6 +141,7 @@
   .fsep{width:1px; height:16px; background:var(--line); margin:0 3px}
   .fclear{border:none; background:none; color:var(--accent); font-size:12px; font-weight:600; padding:2px 4px}
   .pinfo{font-size:12px; color:var(--muted)}
+  a.btn{text-decoration:none}
   .pmore{display:flex; gap:8px; flex-wrap:wrap}
   .mini{font-size:12px; font-weight:600; color:var(--accent); background:none; border:none; padding:2px 4px; margin-left:auto}
   .mini:hover{text-decoration:underline}
@@ -278,13 +279,6 @@
       </div>
       <span class="selhint">pick one or more &nbsp;·&nbsp; <span style="color:var(--accent)">●</span> rheumatologic &nbsp;·&nbsp; <span style="color:var(--good)">●</span> neurologic &nbsp;·&nbsp; <span style="color:var(--bad)">●</span> haematologic</span>
     </div>
-    <div class="selrow">
-      <span class="sellabel">Options</span>
-      <div class="toggles">
-        <label class="toggle"><input type="checkbox" id="optAbs"> Show abstracts</label>
-        <label class="toggle"><input type="checkbox" id="optClosed"> Include completed / closed trials</label>
-      </div>
-    </div>
   </div>
 
   <p class="tabsub" id="tabsub"></p>
@@ -352,8 +346,9 @@
           </div>
         </div>
         <div class="prow">
-          <a class="btn" id="pList" target="_blank" rel="noopener" hidden>Open this list in PubMed ↗</a>
-          <span class="pinfo" id="pListNote"></span>
+          <span class="chart-tlabel">Options</span>
+          <label class="toggle"><input type="checkbox" id="optAbs"> Show abstracts</label>
+          <a class="btn" id="pList" target="_blank" rel="noopener" style="margin-left:auto" hidden>Open this list in PubMed ↗</a>
         </div>
         <div class="pinfo" id="pInfo"></div>
       </div>
@@ -361,6 +356,12 @@
     </div>
     <div class="col">
       <h2>Clinical trials <span class="src" id="trialsSrc">ClinicalTrials.gov</span><button class="mini" data-open="ctgov">Open search ↗</button></h2>
+      <div class="ptools">
+        <div class="prow">
+          <span class="chart-tlabel">Options</span>
+          <label class="toggle"><input type="checkbox" id="optClosed"> Include completed / closed trials</label>
+        </div>
+      </div>
       <div id="trials"></div>
       <div class="eu-note" id="euLinks"></div>
     </div>
@@ -1337,15 +1338,20 @@ async function growPapers(data, target, onProgress){
 /* One PubMed link for the whole list on screen (the chosen number and kinds), so it can be saved, exported
    or sent to a reference manager from PubMed. A link holds at most P_LINK_MAX PMIDs (URL length). */
 const P_LINK_MAX = 400;
-function setPaperListLink(list){
-  const a = $("#pList"), note = $("#pListNote"); if(!a) return;
+function setPaperListLink(list, whole){
+  const a = $("#pList"); if(!a) return;
   const ids = (list||[]).map(p=>String(p.pmid)).filter(id=>/^\d+$/.test(id));
-  if(!ids.length){ a.hidden = true; a.removeAttribute("href"); if(note) note.textContent=""; return; }
+  if(!ids.length){ a.hidden = true; a.removeAttribute("href"); return; }
+  a.hidden = false;
+  if(whole){   /* the list is the complete search result: link to the search itself (no size limit) */
+    a.href = externalLinks().pubmed;
+    a.textContent = "Open all "+fmtCount(whole)+" papers in PubMed ↗";
+    return;
+  }
   const use = ids.slice(0, P_LINK_MAX);
   a.href = "https://pubmed.ncbi.nlm.nih.gov/?term=" + use.join("+") + "&sort=date&size=200";
-  a.hidden = false;
-  a.textContent = "Open "+(use.length===1?"this paper":"these "+fmtCount(use.length)+" papers")+" in PubMed ↗";
-  if(note) note.textContent = ids.length > use.length ? "the newest "+fmtCount(use.length)+" of "+fmtCount(ids.length)+" (a link holds at most "+P_LINK_MAX+")" : "";
+  a.textContent = ids.length > use.length ? "Open the newest "+fmtCount(use.length)+" in PubMed ↗"
+                : "Open "+(use.length===1 ? "this paper" : "these "+fmtCount(use.length)+" papers")+" in PubMed ↗";
 }
 let papersRenderToken = 0;
 function paintPaperControls(){
@@ -1407,7 +1413,7 @@ async function renderPapers(node, data){
   } else {
     msg = "Showing the "+fmtCount(shown.length)+" most recent of "+fmtCount(data.total||pool.length)+" papers";
   }
-  setPaperListLink(wanted);
+  setPaperListLink(wanted, (!state.pf.length && state.pn==="all" && !partial) ? (data.total || wanted.length) : 0);
   if(partial) msg += " · PubMed did not return everything (rate limit or network) — try again in a moment";
   else if(state.pn==="all" && (data.total||0) > PM_CAP) msg += " · PubMed serves at most "+fmtCount(PM_CAP)+" per search";
   if(SNAP && data.items.length < target) msg += " · this snapshot stores only the newest "+fmtCount(data.items.length);
@@ -1436,7 +1442,12 @@ function renderCounts(c){
   const node=$("#counts"); node.innerHTML="";
   const make=(n,l,cat)=>{
     const d=el("div","count clickable");
-    d.appendChild(el("div","n",n)); d.appendChild(el("div","l",l)); d.appendChild(el("div","expand","View all ↗"));
+    d.appendChild(el("div","n",n)); d.appendChild(el("div","l",l)); const ex = el("div","expand","View all ↗"); d.appendChild(ex);
+    if(cat==="pubmed"){
+      const a = el("a",null,"Open in PubMed ↗"); a.href = externalLinks().pubmed; a.target="_blank"; a.rel="noopener";
+      a.style.marginLeft="12px"; a.title="Open all matches as a PubMed search"; a.onclick = e=> e.stopPropagation(); a.onkeydown = e=> e.stopPropagation();
+      ex.appendChild(a);
+    }
     d.setAttribute("role","button"); d.tabIndex=0;
     d.onclick=()=>openModal(cat);
     d.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); openModal(cat); } };
