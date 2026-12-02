@@ -1,6 +1,7 @@
 # Research Monitor
 
-Live dashboard tracking CAR-T, BiTE / T-cell engagers and autologous HSCT in autoimmune disease:
+Live dashboard tracking CAR-T, BiTE/TCE (T-cell engagers) and autologous HSCT in autoimmune disease
+(incl. immune thrombocytopenia and autoimmune haemolytic anaemia):
 recent PubMed papers, ClinicalTrials.gov trials, Europe PMC preprints, and cumulative
 publication and patient charts by calendar quarter.
 

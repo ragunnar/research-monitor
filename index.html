@@ -67,6 +67,11 @@
   .chip.cat-neuro:hover:not(.active){border-color:var(--good); color:var(--good)}
   .chip.cat-neuro.active{background:var(--good); border-color:var(--good); color:#fff}
   .chip.cat-neuro.active::before{background:#fff; border-color:#fff}
+  .chip.cat-haem{color:var(--bad)}
+  .chip.cat-haem::before{border-color:var(--bad)}
+  .chip.cat-haem:hover:not(.active){border-color:var(--bad); color:var(--bad)}
+  .chip.cat-haem.active{background:var(--bad); border-color:var(--bad); color:#fff}
+  .chip.cat-haem.active::before{background:#fff; border-color:#fff}
 
   .toggles{display:flex; gap:16px; align-items:center; flex-wrap:wrap}
   .toggle{display:inline-flex; align-items:center; gap:7px; font-size:13px; color:var(--muted); user-select:none; cursor:pointer}
@@ -227,8 +232,9 @@
       <span class="sellabel">Therapy</span>
       <div class="tabs" id="therapyTabs">
         <button class="tab" data-t="all">All three</button>
+        <button class="tab" data-t="cb" title="CAR-T and BiTE/TCE together, without autologous HSCT">CAR-T + BiTE/TCE</button>
         <button class="tab" data-t="cart">CAR-T</button>
-        <button class="tab" data-t="bite">BiTE / T-cell engagers</button>
+        <button class="tab" data-t="bite" title="Bispecific T-cell engagers (BiTE) and other CD3-engaging T-cell engagers (TCE)">BiTE/TCE</button>
         <button class="tab" data-t="hsct">Autologous HSCT</button>
       </div>
     </div>
@@ -248,8 +254,10 @@
         <button class="chip cat-neuro" data-d="ms">MS</button>
         <button class="chip cat-neuro" data-d="cidp">CIDP</button>
         <button class="chip cat-neuro" data-d="neuro" title="Other autoimmune neurological diseases (not MS, not CIDP)">Other neuro</button>
+        <button class="chip cat-haem" data-d="itp" title="Immune (autoimmune) thrombocytopenia, incl. Evans syndrome">ITP</button>
+        <button class="chip cat-haem" data-d="aiha" title="Autoimmune haemolytic anaemia (warm AIHA, cold agglutinin disease), incl. Evans syndrome">AIHA</button>
       </div>
-      <span class="selhint">pick one or more &nbsp;·&nbsp; <span style="color:var(--accent)">●</span> rheumatologic &nbsp;·&nbsp; <span style="color:var(--good)">●</span> neurologic</span>
+      <span class="selhint">pick one or more &nbsp;·&nbsp; <span style="color:var(--accent)">●</span> rheumatologic &nbsp;·&nbsp; <span style="color:var(--good)">●</span> neurologic &nbsp;·&nbsp; <span style="color:var(--bad)">●</span> haematologic</span>
     </div>
     <div class="selrow">
       <span class="sellabel">Options</span>
@@ -276,9 +284,9 @@
       <span class="chart-tlabel">Show</span>
       <div class="chart-therapies" id="chartTherapies">
         <button class="chart-th active" data-ct="all">All 3</button>
-        <button class="chart-th" data-ct="cb">CAR-T + BiTE</button>
+        <button class="chart-th" data-ct="cb">CAR-T + BiTE/TCE</button>
         <button class="chart-th" data-ct="cart">CAR-T</button>
-        <button class="chart-th" data-ct="bite">BiTE</button>
+        <button class="chart-th" data-ct="bite">BiTE/TCE</button>
         <button class="chart-th" data-ct="hsct">Auto-HSCT</button>
       </div>
     </div>
@@ -343,7 +351,7 @@
    treated. Curated points show as diamonds; hover for source. Edit entries[],
    save, reload (F5).
    FIELDS: therapy("cart"|"bite"|"hsct") · diagnosis("sle"|"ra"|"aav"|"sjogren"|
-   "myositis"|"antisyn"|"mda5"|"ssc"|"mctd"|"ms"|"all") · year · quarter(optional,
+   "myositis"|"antisyn"|"mda5"|"ssc"|"mctd"|"ms"|"itp"|"aiha"|"all") · year · quarter(optional,
    1-4; without it the row is placed in Q4 of that year, or the current quarter
    for the current year) · count(added in that period; chart accumulates) ·
    metric · label · pmid(optional).
@@ -445,9 +453,10 @@ const SNAP_MISSING = "Not included in this snapshot (it stores each single diagn
 /* ---------- Building blocks ---------- */
 const THERAPIES = {
   all:  { label:"All three therapies", kw:"CAR-T OR bispecific OR stem cell transplant", q:null },
+  cb:   { label:"CAR-T + BiTE/TCE", kw:"CAR-T OR T cell engager", q:null },
   cart: { label:"CAR-T", kw:"CAR-T cell",
           q:'("chimeric antigen receptor" OR "CAR T" OR "CAR-T" OR "CAR T-cell" OR "CAR-NK")' },
-  bite: { label:"BiTE / T-cell engagers", kw:"bispecific T cell engager",
+  bite: { label:"BiTE/TCE", kw:"bispecific T cell engager",
           /* Narrow definition: CD3-engaging T-cell engagers only. The bare word BiTE is left out on purpose
              (PubMed matches it to insect/animal "bites") and so is the generic "bispecific antibody". */
           q:'("bispecific T cell engager" OR "bispecific T-cell engager" OR "T cell engager" OR "T-cell engager" OR "T cell engagers" OR "T-cell engagers" OR "T cell-engaging" OR blinatumomab OR teclistamab OR mosunetuzumab OR glofitamab OR epcoritamab OR elranatamab OR talquetamab)' },
@@ -456,7 +465,7 @@ const THERAPIES = {
 };
 const DIAGNOSES = {
   all:      { label:"All autoimmune", short:"autoimmune disease (incl. neurological & rheumatic)",
-              q:'(autoimmune OR autoimmunity OR "systemic lupus erythematosus" OR lupus OR "rheumatoid arthritis" OR "Sjogren" OR "Sjögren" OR myositis OR "idiopathic inflammatory myopathy" OR dermatomyositis OR polymyositis OR "antisynthetase syndrome" OR "anti-MDA5" OR "systemic sclerosis" OR scleroderma OR "mixed connective tissue disease" OR vasculitis OR "ANCA-associated vasculitis" OR "multiple sclerosis" OR "myasthenia gravis" OR "neuromyelitis optica" OR "stiff person syndrome" OR "autoimmune encephalitis" OR "chronic inflammatory demyelinating polyneuropathy" OR CIDP OR "rheumatic disease")' },
+              q:'(autoimmune OR autoimmunity OR "systemic lupus erythematosus" OR lupus OR "rheumatoid arthritis" OR "Sjogren" OR "Sjögren" OR myositis OR "idiopathic inflammatory myopathy" OR dermatomyositis OR polymyositis OR "antisynthetase syndrome" OR "anti-MDA5" OR "systemic sclerosis" OR scleroderma OR "mixed connective tissue disease" OR vasculitis OR "ANCA-associated vasculitis" OR "multiple sclerosis" OR "myasthenia gravis" OR "neuromyelitis optica" OR "stiff person syndrome" OR "autoimmune encephalitis" OR "chronic inflammatory demyelinating polyneuropathy" OR CIDP OR "rheumatic disease" OR "immune thrombocytopenia" OR "immune thrombocytopenic purpura" OR "autoimmune hemolytic anemia" OR "autoimmune haemolytic anaemia" OR "cold agglutinin disease" OR "Evans syndrome" OR "autoimmune cytopenia" OR "autoimmune cytopenias")' },
   sle:      { label:"SLE", short:"systemic lupus erythematosus (SLE)",
               q:'("systemic lupus erythematosus" OR "lupus erythematosus" OR SLE OR "lupus nephritis")' },
   ra:       { label:"RA", short:"rheumatoid arthritis (RA)",
@@ -480,13 +489,18 @@ const DIAGNOSES = {
   neuro:    { label:"Other neuro", short:"other autoimmune neurological disease (not MS or CIDP)",
               q:'("myasthenia gravis" OR "neuromyelitis optica" OR NMOSD OR MOGAD OR "MOG antibody-associated disease" OR "stiff person syndrome" OR "stiff-person syndrome" OR "autoimmune encephalitis" OR "NMDA receptor encephalitis" OR "Lambert-Eaton" OR "autoimmune nodopathy" OR "multifocal motor neuropathy" OR "autoimmune neuropathy" OR "Guillain-Barre" OR "autoimmune neurological" OR "autoimmune neurologic" OR neuroimmunolog*)' },
   cidp:     { label:"CIDP", short:"chronic inflammatory demyelinating polyneuropathy (CIDP)",
-              q:'("chronic inflammatory demyelinating polyneuropathy" OR CIDP OR "chronic inflammatory demyelinating polyradiculoneuropathy")' }
+              q:'("chronic inflammatory demyelinating polyneuropathy" OR CIDP OR "chronic inflammatory demyelinating polyradiculoneuropathy")' },
+  itp:      { label:"ITP", short:"immune (autoimmune) thrombocytopenia (ITP)",
+              q:'("immune thrombocytopenia" OR "immune thrombocytopenic purpura" OR "idiopathic thrombocytopenic purpura" OR "autoimmune thrombocytopenia" OR "autoimmune thrombocytopenic purpura" OR "Evans syndrome")' },
+  aiha:     { label:"AIHA", short:"autoimmune haemolytic anaemia (AIHA)",
+              q:'("autoimmune hemolytic anemia" OR "autoimmune haemolytic anaemia" OR "autoimmune hemolytic anaemia" OR "autoimmune haemolytic anemia" OR "cold agglutinin disease" OR "Evans syndrome")' }
 };
 const ACTIVE_STATUSES = new Set(["RECRUITING","NOT_YET_RECRUITING","ACTIVE_NOT_RECRUITING","ENROLLING_BY_INVITATION","AVAILABLE"]);
 const EUT = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/";
 const CT  = "https://clinicaltrials.gov/api/v2/studies";
 const EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/search";
-const THERAPY_ORDER = ["all","cart","bite","hsct"];
+const THERAPY_ORDER = ["all","cb","cart","bite","hsct"];
+const THERAPY_GROUPS = { all:["cart","bite","hsct"], cb:["cart","bite"] };
 const EU_RE = /^\d{4}-\d{6}-\d{2}(-\d{2})?$/;
 const CTIS_THERAPY = {
   cart:{ phrase:"chimeric antigen receptor", re:/chimeric antigen receptor|CAR[\s-]?T|CAR[\s-]?NK/i },
@@ -499,14 +513,15 @@ const DX_RE = {
   myositis:/myositis|myopath|dermatomyositis|polymyositis/i,
   antisyn:/antisynthetase|anti-synthetase|anti[- ]?jo|jo-1|asys/i, mda5:/mda-?5/i,
   ssc:/systemic sclerosis|scleroderma/i, mctd:/mixed connective|\bMCTD\b|sharp syndrome/i,
-  ms:/multiple sclerosis/i, neuro:/myasthenia|neuromyelitis|NMOSD|MOGAD|MOG antibody|stiff.person|encephalitis|lambert.eaton|nodopathy|motor neuropathy|guillain|neuroimmun/i, cidp:/cidp|demyelinating polyneuropath|polyradiculoneuropath/i
+  ms:/multiple sclerosis/i, neuro:/myasthenia|neuromyelitis|NMOSD|MOGAD|MOG antibody|stiff.person|encephalitis|lambert.eaton|nodopathy|motor neuropathy|guillain|neuroimmun/i, cidp:/cidp|demyelinating polyneuropath|polyradiculoneuropath/i,
+  itp:/immune thrombocytop|thrombocytopenic purpura|\bITP\b|evans.syndrome/i, aiha:/h[a]?emolytic an[a]?emia|cold agglutinin|\bAIHA\b|evans.syndrome/i
 };
-const AUTOIMMUNE_RE = /lupus|\bSLE\b|rheumatoid|sj[öo]gren|sicca|myositis|myopath|dermatomyositis|polymyositis|antisynthetase|mda-?5|systemic sclerosis|scleroderma|mixed connective|\bMCTD\b|multiple sclerosis|autoimmun|vasculit|anca|myasthenia|neuromyelitis|stiff.person|encephalitis|rheumatic/i;
+const AUTOIMMUNE_RE = /lupus|\bSLE\b|rheumatoid|sj[öo]gren|sicca|myositis|myopath|dermatomyositis|polymyositis|antisynthetase|mda-?5|systemic sclerosis|scleroderma|mixed connective|\bMCTD\b|multiple sclerosis|autoimmun|vasculit|anca|myasthenia|neuromyelitis|stiff.person|encephalitis|rheumatic|immune thrombocytop|thrombocytopenic purpura|h[a]?emolytic an[a]?emia|cold agglutinin|evans.syndrome/i;
 const CTIS_STATUS = {1:"Under evaluation",2:"Authorised",3:"Ongoing",4:"Suspended",5:"Ended",6:"Ended",7:"Revoked",8:"Withdrawn",9:"Not authorised"};
 const CTIS_ACTIVE = new Set([1,2,3]);
 const CHART_SERIES = [
   {key:"cart", label:"CAR-T", color:"var(--accent)"},
-  {key:"bite", label:"BiTE / TCE", color:"var(--review)"},
+  {key:"bite", label:"BiTE/TCE", color:"var(--review)"},
   {key:"hsct", label:"Auto-HSCT", color:"var(--pre)"},
   {key:"total", label:"Total (dedup)", color:"var(--ink)", wide:true}
 ];
@@ -532,7 +547,7 @@ function dxKeywords(dxs){
 
 /* ---------- Query builder ---------- */
 function therapyClause(tk){
-  if(tk==="all") return "(" + ["cart","bite","hsct"].map(k=>THERAPIES[k].q).join(" OR ") + ")";
+  if(THERAPY_GROUPS[tk]) return "(" + THERAPY_GROUPS[tk].map(k=>THERAPIES[k].q).join(" OR ") + ")";
   return THERAPIES[tk].q;
 }
 function buildQueries(tk, dxs){
@@ -771,7 +786,7 @@ async function ctisSearch(phrase){
   return d.data || [];
 }
 async function fetchEuTrials(therapy, dxs){
-  const keys = therapy==="all" ? ["cart","bite","hsct"] : [therapy];
+  const keys = THERAPY_GROUPS[therapy] || [therapy];
   const seen = new Map();
   for(const k of keys){
     let data=[];
@@ -1092,16 +1107,16 @@ function renderNews(){
   const wrap=$("#newsWrap"), grid=$("#newsGrid"); if(!wrap || !grid) return;
   const src = window.RM_NEWS && Array.isArray(window.RM_NEWS.items) ? window.RM_NEWS.items : [];
   const t = state.therapy;
-  const items = src.filter(n=> n && n.title && n.url && (t==="all" || n.therapy===t))
+  const items = src.filter(n=> n && n.title && n.url && (t==="all" || t==="cb" || n.therapy===t))
                    .sort((a,b)=> String(b.date).localeCompare(String(a.date)));
   if(!items.length){ wrap.hidden = true; return; }
   wrap.hidden = false;
-  $("#newsSub").textContent = "CAR-T and BiTE / T-cell engagers in autoimmune disease · results, safety signals, halted trials · curated, last updated " + newsDate(window.RM_NEWS.updated);
+  $("#newsSub").textContent = "CAR-T and BiTE/TCE in autoimmune disease · results, safety signals, halted trials · curated, last updated " + newsDate(window.RM_NEWS.updated);
   grid.innerHTML = "";
   (newsAll ? items : items.slice(0, NEWS_SHOWN)).forEach(n=>{
     const card = el("div","card");
     const ty = NEWS_TYPES[n.type] || ["b-closed","News"];
-    card.appendChild(el("div","badges", `<span class="news-date">${esc(newsDate(n.date))}</span><span class="badge ${ty[0]}">${esc(ty[1])}</span><span class="badge b-active">${n.therapy==="bite"?"BiTE / TCE":"CAR-T"}</span>`));
+    card.appendChild(el("div","badges", `<span class="news-date">${esc(newsDate(n.date))}</span><span class="badge ${ty[0]}">${esc(ty[1])}</span><span class="badge b-active">${n.therapy==="bite"?"BiTE/TCE":"CAR-T"}</span>`));
     card.firstChild.style.margin = "0 0 8px";
     card.appendChild(el("div","t",`<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>`));
     if(n.summary) card.appendChild(el("div","news-sum", esc(n.summary)));
@@ -1308,6 +1323,8 @@ const GLOSSARY = `<div class="gloss">
 <dt>MS <span class="full">· Multiple Sclerosis</span></dt><dd>Autoimmune demyelinating disease of the central nervous system.</dd>
 <dt>CIDP <span class="full">· Chronic Inflammatory Demyelinating Polyneuropathy</span></dt><dd>Autoimmune demyelinating disease of the peripheral nerves.</dd>
 <dt>Other neuro <span class="full">· Other autoimmune neurological diseases (not MS, not CIDP)</span></dt><dd>Myasthenia gravis, NMOSD, MOGAD, stiff person syndrome, autoimmune encephalitis, Lambert-Eaton syndrome, autoimmune nodopathy, multifocal motor neuropathy and Guillain-Barré syndrome.</dd>
+<dt>ITP <span class="full">· Immune Thrombocytopenia</span></dt><dd>Autoantibody-mediated platelet destruction (formerly idiopathic thrombocytopenic purpura); the search also covers Evans syndrome.</dd>
+<dt>AIHA <span class="full">· Autoimmune Haemolytic Anaemia</span></dt><dd>Autoantibody-mediated red-cell destruction: warm AIHA and cold agglutinin disease; the search also covers Evans syndrome.</dd>
 </dl></div>`;
 function openGlossary(){
   $("#modal-title").textContent="Abbreviations";
