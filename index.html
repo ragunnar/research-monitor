@@ -231,7 +231,6 @@
     <div class="selrow">
       <span class="sellabel">Therapy</span>
       <div class="tabs" id="therapyTabs">
-        <button class="tab" data-t="all">All three</button>
         <button class="tab" data-t="cb" title="CAR-T and BiTE/TCE together, without autologous HSCT">CAR-T + BiTE/TCE</button>
         <button class="tab" data-t="cart">CAR-T</button>
         <button class="tab" data-t="bite" title="Bispecific T-cell engagers (BiTE) and other CD3-engaging T-cell engagers (TCE)">BiTE/TCE</button>
@@ -499,7 +498,7 @@ const ACTIVE_STATUSES = new Set(["RECRUITING","NOT_YET_RECRUITING","ACTIVE_NOT_R
 const EUT = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/";
 const CT  = "https://clinicaltrials.gov/api/v2/studies";
 const EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/search";
-const THERAPY_ORDER = ["all","cb","cart","bite","hsct"];
+const THERAPY_ORDER = ["cb","cart","bite","hsct"];
 const THERAPY_GROUPS = { all:["cart","bite","hsct"], cb:["cart","bite"] };
 const EU_RE = /^\d{4}-\d{6}-\d{2}(-\d{2})?$/;
 const CTIS_THERAPY = {
@@ -561,7 +560,7 @@ function euEntryLink(euId){ return /^\d{4}-\d{6}-\d{2}-\d{2}$/.test(euId) ? ctis
 
 /* ---------- State ---------- */
 const state = {
-  therapy: LS.getItem("rm_therapy") || "all",
+  therapy: (function(){ const t = LS.getItem("rm_therapy"); return ["cb","cart","bite","hsct"].includes(t) ? t : "cb"; })(),
   dxs: (function(){
     const multi = LS.getItem("rm_dxs");
     let a = multi ? multi.split(",").filter(Boolean) : (LS.getItem("rm_dx") ? [LS.getItem("rm_dx")] : ["all"]);
