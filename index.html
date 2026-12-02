@@ -136,6 +136,16 @@
   @media (max-width:860px){ .cols{grid-template-columns:1fr} }
   .col h2{font-size:14px; margin:0 0 10px; display:flex; align-items:center; gap:8px}
   .col h2 .src{font-size:11px; font-weight:600; color:var(--muted); border:1px solid var(--line); padding:1px 7px; border-radius:20px}
+  .ptools{display:flex; flex-direction:column; gap:7px; margin:0 0 10px}
+  .prow{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+  .fchips{display:flex; gap:5px; flex-wrap:wrap; align-items:center}
+  .fchip{border:1px solid var(--line); background:var(--panel); color:var(--muted); font-size:12px; font-weight:650; padding:4px 10px; border-radius:16px}
+  .fchip:hover:not(.active){border-color:var(--accent); color:var(--accent)}
+  .fchip.active{background:var(--accent); border-color:var(--accent); color:#fff}
+  .fsep{width:1px; height:16px; background:var(--line); margin:0 3px}
+  .fclear{border:none; background:none; color:var(--accent); font-size:12px; font-weight:600; padding:2px 4px}
+  .pinfo{font-size:12px; color:var(--muted)}
+  .pmore{display:flex; gap:8px; flex-wrap:wrap}
   .mini{font-size:12px; font-weight:600; color:var(--accent); background:none; border:none; padding:2px 4px; margin-left:auto}
   .mini:hover{text-decoration:underline}
   .eu-note{margin-top:8px; font-size:12.5px; color:var(--muted)}
@@ -319,6 +329,34 @@
   <div class="cols">
     <div class="col">
       <h2>Recent papers <span class="src">PubMed</span><button class="mini" data-open="pubmed">Open search ↗</button></h2>
+      <div class="ptools">
+        <div class="prow">
+          <span class="chart-tlabel">Show</span>
+          <div class="chart-modes" id="pCount">
+            <button class="chart-mode" data-n="25">25</button>
+            <button class="chart-mode" data-n="50">50</button>
+            <button class="chart-mode" data-n="100">100</button>
+            <button class="chart-mode" data-n="all">All</button>
+          </div>
+          <span class="selhint">most recent</span>
+        </div>
+        <div class="prow">
+          <span class="chart-tlabel">Only</span>
+          <div class="fchips" id="pFilters">
+            <button class="fchip" data-f="review" title="Reviews, systematic reviews and meta-analyses">Reviews</button>
+            <button class="fchip" data-f="trial" title="Clinical trials, including randomised controlled trials">Clinical trials</button>
+            <button class="fchip" data-f="case" title="Case reports, case series and cohorts">Cases</button>
+            <span class="fsep"></span>
+            <button class="fchip" data-f="human" title="Studies in humans">Human</button>
+            <button class="fchip" data-f="nonhuman" title="Animal studies">Non-human</button>
+            <span class="fsep"></span>
+            <button class="fchip" data-f="vivo">In vivo</button>
+            <button class="fchip" data-f="vitro">In vitro</button>
+            <button class="fclear" id="pClear" hidden>Clear</button>
+          </div>
+        </div>
+        <div class="pinfo" id="pInfo"></div>
+      </div>
       <div id="papers"></div>
     </div>
     <div class="col">
@@ -583,6 +621,8 @@ const state = {
     return a.length ? a : ["all"];
   })(),
   showAbs: LS.getItem("rm_abs") === "1",
+  pn: (function(){ const v = LS.getItem("rm_pn"); return ["25","50","100","all"].includes(v) ? v : "25"; })(),
+  pf: (LS.getItem("rm_pf")||"").split(",").filter(k=>["review","trial","case","human","nonhuman","vivo","vitro"].includes(k)),
   inclClosed: LS.getItem("rm_closed") === "1",
   cache: {}, abstracts: {}, loadToken: 0, baseline:{}, seen:{}, proxy:false, euStats:null,
   chart: { loading:false, dxKey:null, pub:null, mode:"reports", hidden:{},
@@ -708,7 +748,7 @@ function paintSubjects(card){
 }
 async function labelSubjects(node){
   const cards=[...node.querySelectorAll(".card")].filter(c=>c._paper);
-  await loadAbstracts(cards.map(c=>c._paper.pmid));
+  await loadAbstracts(cards.slice(0,100).map(c=>c._paper.pmid));
   cards.forEach(paintSubjects);
 }
 function euRegId(idModule){
@@ -751,34 +791,43 @@ async function pmSummaries(ids){
 }
 const PAPERS_MAX = 50, PAPERS_SHOWN = 10;
 async function loadPubMed(q){
-  /* Up to PAPERS_MAX newest papers are loaded; the panel shows the first PAPERS_SHOWN with a "Show all" button.
+  /* The PAPERS_MAX newest papers are loaded first (they also drive the "new since last visit" flags);
+     renderPapers() reads further back when the panel is set to show more or to filter by kind.
      A snapshot built before this change only stores the 15 newest per view: fall back to that list. */
   const url = n => `${EUT}esearch.fcgi?db=pubmed&retmode=json&sort=date&retmax=${n}&term=${encodeURIComponent(q)}`;
   let es;
   try{ es = await getJSON(url(PAPERS_MAX)); }
   catch(e){ if(!SNAP) throw e; es = await getJSON(url(15)); }
   const total = Number(es.esearchresult?.count || 0);
-  const items = await pmSummaries(es.esearchresult?.idlist || []);
-  return {total, items};
+  const idlist = es.esearchresult?.idlist || [];
+  const items = await pmSummaries(idlist);
+  return {total, items, q, offset:idlist.length};
 }
 async function esearchIds(q){
   const es = await getJSON(`${EUT}esearch.fcgi?db=pubmed&retmode=json&sort=date&retmax=${PAPERS_MAX}&term=${encodeURIComponent(q)}`);
   return es.esearchresult?.idlist || [];
 }
-async function loadAbstracts(pmids){
+async function loadAbstracts(pmids, onProgress){
   const need = pmids.filter(p=>!(p in state.abstracts));
   if(!need.length) return;
   if(SNAP){ need.forEach(p=>{ state.abstracts[p] = (SNAP.abstracts && SNAP.abstracts[p]) || "Abstract not included in this snapshot \u2014 open the PubMed record."; }); return; }
-  try{
-    const r = await fetch(`${EUT}efetch.fcgi?db=pubmed&retmode=xml&rettype=abstract&id=${need.join(",")}`);
-    const xml = new DOMParser().parseFromString(await r.text(), "text/xml");
-    xml.querySelectorAll("PubmedArticle").forEach(art=>{
-      const pmid = art.querySelector("MedlineCitation > PMID")?.textContent?.trim();
-      const parts = [...art.querySelectorAll("Abstract > AbstractText")].map(n=>{ const lab = n.getAttribute("Label"); return (lab?lab+": ":"") + n.textContent; });
-      if(pmid) state.abstracts[pmid] = parts.join("\n\n") || "No abstract available.";
-    });
-    need.forEach(p=>{ if(!(p in state.abstracts)) state.abstracts[p]="No abstract available."; });
-  }catch(e){ need.forEach(p=>state.abstracts[p]="Abstract could not be loaded."); }
+  /* 100 records per request (long lists would not fit in one URL), spaced for PubMed's rate limit */
+  for(let i=0; i<need.length; i+=100){
+    const chunk = need.slice(i, i+100);
+    if(i) await new Promise(r=>setTimeout(r, 400));
+    try{
+      const r = await fetch(`${EUT}efetch.fcgi?db=pubmed&retmode=xml&rettype=abstract&id=${chunk.join(",")}`);
+      if(!r.ok) throw new Error("HTTP "+r.status);
+      const xml = new DOMParser().parseFromString(await r.text(), "text/xml");
+      xml.querySelectorAll("PubmedArticle").forEach(art=>{
+        const pmid = art.querySelector("MedlineCitation > PMID")?.textContent?.trim();
+        const parts = [...art.querySelectorAll("Abstract > AbstractText")].map(n=>{ const lab = n.getAttribute("Label"); return (lab?lab+": ":"") + n.textContent; });
+        if(pmid) state.abstracts[pmid] = parts.join("\n\n") || "No abstract available.";
+      });
+      chunk.forEach(p=>{ if(!(p in state.abstracts)) state.abstracts[p]="No abstract available."; });
+    }catch(e){ chunk.forEach(p=>state.abstracts[p]="Abstract could not be loaded."); }
+    if(onProgress) onProgress(Math.min(i+100, need.length), need.length);
+  }
 }
 async function loadTrials(q){
   const url = `${CT}?format=json&countTotal=true&pageSize=40&sort=LastUpdatePostDate:desc&query.term=${encodeURIComponent(q)}`;
@@ -1228,15 +1277,111 @@ function preprintCard(p){
 
 /* ---------- Renderers ---------- */
 function skeletons(node,n){ node.innerHTML=""; for(let i=0;i<n;i++) node.appendChild(el("div","skel")); }
-function renderPapers(node, data){
-  node.innerHTML="";
-  if(!data || !data.items.length){ node.appendChild(el("div","empty","No recent papers found for this combination.")); return; }
-  (data.showAll ? data.items : data.items.slice(0, PAPERS_SHOWN)).forEach(p=> node.appendChild(paperCard(p)));
-  if(data.items.length > PAPERS_SHOWN){
-    const b = el("button","btn", data.showAll ? "Show first "+PAPERS_SHOWN : "Show all "+data.items.length+" recent papers");
-    b.onclick = ()=>{ data.showAll = !data.showAll; renderPapers(node, data); };
-    node.appendChild(b);
+/* Recent papers: the panel shows the newest 25 / 50 / 100 / all papers, optionally only those of the
+   chosen kinds. Filters in the same group (article type · species · setting) widen the selection,
+   different groups narrow it. With a filter on, the newest P_POOL papers are screened (all of them for
+   "All"); species and setting are inferred from title + abstract, so the abstracts are read first. */
+const P_POOL = 300, PM_CAP = 9999, P_STEP = 200;
+const P_GROUPS = { review:"type", trial:"type", "case":"type", human:"subj", nonhuman:"subj", vivo:"set", vitro:"set" };
+const P_LABELS = { review:"reviews", trial:"clinical trials", "case":"cases", human:"human", nonhuman:"non-human", vivo:"in vivo", vitro:"in vitro" };
+function paperFlags(p){
+  const kc = (p.kinds || paperKinds([], p.title)).map(k=>k.cls), sc = paperSubjects(p).map(k=>k.cls);
+  return { review:kc.includes("b-review"), trial:kc.includes("b-rct")||kc.includes("b-trial"), "case":kc.includes("b-case")||kc.includes("b-cohort"),
+           human:sc.includes("b-human"), nonhuman:sc.includes("b-animal"), vivo:sc.includes("b-vivo"), vitro:sc.includes("b-vitro") };
+}
+function paperMatches(p){
+  if(!state.pf.length) return true;
+  const f = paperFlags(p), byGroup = {};
+  state.pf.forEach(k=>{ (byGroup[P_GROUPS[k]] = byGroup[P_GROUPS[k]] || []).push(k); });
+  return Object.keys(byGroup).every(g=> byGroup[g].some(k=>f[k]));
+}
+function papersNeedAbstracts(){ return state.pf.some(k=>P_GROUPS[k]!=="type"); }
+function papersPoolTarget(data){
+  const want = state.pn==="all" ? Infinity : (state.pf.length ? Math.max(P_POOL, +state.pn) : +state.pn);
+  return Math.min(want, data.total || data.items.length, PM_CAP);
+}
+async function growPapers(data, target, onProgress){
+  const have = new Set(data.items.map(p=>String(p.pmid)));
+  while(data.offset < target){
+    const n = Math.min(500, target - data.offset);
+    const es = await ncbiJSON(`${EUT}esearch.fcgi?db=pubmed&retmode=json&sort=date&retmax=${n}&retstart=${data.offset}&term=${encodeURIComponent(data.q)}`);
+    const ids = es.esearchresult?.idlist || [];
+    if(!ids.length) break;
+    data.offset += ids.length;
+    const fresh = ids.filter(id=>!have.has(String(id)));
+    for(let i=0; i<fresh.length; i+=200){
+      const chunk = fresh.slice(i, i+200);
+      const sum = await ncbiJSON(`${EUT}esummary.fcgi?db=pubmed&retmode=json&id=${chunk.join(",")}`);
+      const res = sum.result || {};
+      (res.uids||[]).forEach(id=>{ if(!have.has(String(id))){ have.add(String(id)); data.items.push(mapPaper(res[id]||{}, id)); } });
+      if(onProgress) onProgress(Math.min(data.items.length, target), target);
+    }
   }
+}
+let papersRenderToken = 0;
+function paintPaperControls(){
+  document.querySelectorAll("#pCount .chart-mode").forEach(b=>b.classList.toggle("active", b.dataset.n===state.pn));
+  document.querySelectorAll("#pFilters .fchip").forEach(b=>{ const on=state.pf.includes(b.dataset.f); b.classList.toggle("active", on); b.setAttribute("aria-pressed", on?"true":"false"); });
+  const c=$("#pClear"); if(c) c.hidden = !state.pf.length;
+}
+function rerenderPapers(){
+  paintPaperControls();
+  const c = state.cache[viewKey()];
+  if(c && c.papers && c.papers.q){ c.papers.cap = P_STEP; renderPapers($("#papers"), c.papers); }
+}
+async function renderPapers(node, data){
+  const my = ++papersRenderToken, info = $("#pInfo"), stale = ()=> my !== papersRenderToken;
+  const say = t=>{ if(info && !stale()) info.textContent = t; };
+  paintPaperControls();
+  if(!data || !data.items.length){ node.innerHTML=""; say(""); node.appendChild(el("div","empty","No recent papers found for this combination.")); return; }
+  const target = papersPoolTarget(data);
+  let partial = false;
+  if(data.items.length < target && data.q && !SNAP){
+    if(!node.querySelector(".card")) skeletons(node,4);
+    say("Loading papers from PubMed… "+fmtCount(data.items.length)+" of "+fmtCount(target));
+    try{ await growPapers(data, target, (a,b)=> say("Loading papers from PubMed… "+fmtCount(a)+" of "+fmtCount(b))); }
+    catch(e){ partial = true; }
+    if(stale()) return;
+  }
+  const pool = data.items.slice(0, target);
+  if(papersNeedAbstracts()){
+    const ids = pool.map(p=>p.pmid);
+    if(ids.some(id=>!(id in state.abstracts))){
+      if(!node.querySelector(".card")) skeletons(node,4);
+      say("Reading abstracts to classify "+fmtCount(pool.length)+" papers…");
+      await loadAbstracts(ids, (a,b)=> say("Reading abstracts to classify papers… "+fmtCount(a)+" of "+fmtCount(b)));
+      if(stale()) return;
+    }
+  }
+  const matches = state.pf.length ? pool.filter(paperMatches) : pool;
+  const wanted = state.pn==="all" ? matches : matches.slice(0, +state.pn);
+  const cap = data.cap || P_STEP;
+  const shown = wanted.slice(0, cap);
+  node.innerHTML="";
+  if(!shown.length) node.appendChild(el("div","empty","No papers of the chosen kind among the newest "+fmtCount(pool.length)+". Try “All” or fewer filters."));
+  const frag = document.createDocumentFragment();
+  shown.forEach(p=> frag.appendChild(paperCard(p)));
+  node.appendChild(frag);
+  if(wanted.length > shown.length){
+    const row = el("div","pmore"), left = wanted.length - shown.length;
+    const more = el("button","btn","Show "+fmtCount(Math.min(P_STEP,left))+" more"), all = el("button","btn","Show all "+fmtCount(left)+" remaining");
+    more.onclick = ()=>{ data.cap = cap + P_STEP; renderPapers(node, data); };
+    all.onclick = ()=>{ data.cap = Infinity; renderPapers(node, data); };
+    row.appendChild(more); if(left > P_STEP) row.appendChild(all);
+    node.appendChild(row);
+  }
+  let msg;
+  if(state.pf.length){
+    const names = Object.keys(P_LABELS).filter(k=>state.pf.includes(k)).map(k=>P_LABELS[k]).join(", ");
+    msg = "Showing "+fmtCount(shown.length)+(wanted.length>shown.length?" of "+fmtCount(wanted.length):"")+" · "+fmtCount(matches.length)+" match ("+names+") among the newest "+fmtCount(pool.length)+" of "+fmtCount(data.total||pool.length)+" papers";
+    if(papersNeedAbstracts()) msg += " · species and setting are inferred from title and abstract";
+  } else {
+    msg = "Showing the "+fmtCount(shown.length)+" most recent of "+fmtCount(data.total||pool.length)+" papers";
+  }
+  if(partial) msg += " · PubMed did not return everything (rate limit or network) — try again in a moment";
+  else if(state.pn==="all" && (data.total||0) > PM_CAP) msg += " · PubMed serves at most "+fmtCount(PM_CAP)+" per search";
+  if(SNAP && data.items.length < target) msg += " · this snapshot stores only the newest "+fmtCount(data.items.length);
+  say(msg);
   if(state.showAbs) expandAllAbstracts(node); else labelSubjects(node);
 }
 async function expandAllAbstracts(node){
@@ -1455,7 +1600,7 @@ async function loadView(force){
     return;
   }
   updateEuLinks();
-  skeletons(papersN,4); skeletons(trialsN,4); skeletons(preN,3);
+  skeletons(papersN,4); skeletons(trialsN,4); skeletons(preN,3); papersRenderToken++; $("#pInfo").textContent="";
   $("#newbar").innerHTML="";
   renderCounts({pubTotal:null,trialTotal:null,activeShown:null,preTotal:null});
 
@@ -1542,6 +1687,14 @@ $("#glossaryBtn").onclick=openGlossary;
 $("#modal-close").onclick=closeModal;
 $("#modal").onclick=e=>{ if(e.target===$("#modal")) closeModal(); };
 document.addEventListener("keydown", e=>{ if(e.key==="Escape" && !$("#modal").hidden) closeModal(); });
+document.querySelectorAll("#pCount .chart-mode").forEach(b=> b.onclick=()=>{ state.pn=b.dataset.n; LS.setItem("rm_pn", state.pn); rerenderPapers(); });
+document.querySelectorAll("#pFilters .fchip").forEach(b=> b.onclick=()=>{
+  const k=b.dataset.f, i=state.pf.indexOf(k);
+  if(i>=0) state.pf.splice(i,1); else state.pf.push(k);
+  LS.setItem("rm_pf", state.pf.join(",")); rerenderPapers();
+});
+$("#pClear").onclick=()=>{ state.pf=[]; LS.setItem("rm_pf",""); rerenderPapers(); };
+paintPaperControls();
 $("#optAbs").checked = state.showAbs; $("#optClosed").checked = state.inclClosed;
 $("#optAbs").onchange=e=>{
   state.showAbs=e.target.checked; LS.setItem("rm_abs", state.showAbs?"1":"0");
